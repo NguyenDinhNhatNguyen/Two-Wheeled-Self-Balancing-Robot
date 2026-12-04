@@ -1,96 +1,56 @@
-# STM32 Self-Balancing Robot 🤖
-![Status](https://img.shields.io/badge/Status-Completed-success)
-![MCU](https://img.shields.io/badge/MCU-STM32F401CCU6-blue)
-![Hardware](https://img.shields.io/badge/Hardware-MPU6050_%7C_TB6612FNG-orange)
-![Language](https://img.shields.io/badge/Language-C-8A2BE2)
-![RTOS](https://img.shields.io/badge/RTOS-FreeRTOS-red)
+# Two-Wheeled Self-Balancing Robot
 
-**Course:** Embedded System Design (CE224.Q12)
+Course project for Embedded System Design (CE224.Q12), University of Information Technology (UIT), VNU-HCM. Instructor: Mr. Tran Ngoc Duc. December 2025.
 
-**Institution:** University of Information Technology (UIT) - VNU-HCM
+A two-wheeled robot that balances itself, built on an STM32F401CCU6 (Black Pill) with FreeRTOS. An MPU6050 measures the tilt angle, and two DC motors with encoders keep the robot upright.
 
-**Instructor:** Mr. Tran Ngoc Duc
+Full report: [Google Drive](https://drive.google.com/file/d/1FqUx3Trcz4oJ_H03-fAWJpXKTJU6ttZQ/view?usp=drive_link)
 
-## 📖 Overview
+## Hardware
 
-This project implements a **Two-Wheeled Self-Balancing Robot** based on the Inverted Pendulum mathematical model. The system is powered by the **STM32F401CCU6** microcontroller and utilizes **FreeRTOS** for real-time multitasking.
+- STM32F401CCU6 (Black Pill, Cortex-M4, running at 84 MHz)
+- MPU6050 accelerometer and gyroscope on I2C1
+- TB6612FNG motor driver
+- 2 x GA25-370 DC gear motors with quadrature encoders
+- 3S Li-ion battery (11.1 V to 12.6 V) and an LM2596 buck converter
 
-The control system features a **Cascade PID algorithm** (Velocity & Angle loops) and a **Complementary Filter** for sensor fusion, ensuring stability and smooth operation. This project was developed for the **Embedded System Design (CE224.Q12)** course at the **University of Information Technology - VNU-HCM**.
+## How the control works
 
-🔗 **Full Project Report:** [https://drive.google.com/file/d/1FqUx3Trcz4oJ_H03-fAWJpXKTJU6ttZQ/view?usp=drive_link]
+TIM2 interrupts at 1 kHz and wakes two FreeRTOS tasks with task notifications:
 
-## 🛠 Tech Stack
+- `MPUTask` (highest priority, every 1 ms): reads the MPU6050, computes the tilt from the accelerometer with `atan2`, and merges it with the integrated gyro rate in a complementary filter (`alpha = 0.998`). The angle PID then sets the PWM of both motors (limited to ±100). If the robot tilts more than 45°, the motors are stopped.
+- `ControlTask` (every 10th tick, 100 Hz): reads both encoders, filters the wheel speed, and runs a speed PID whose output (limited to ±5°) shifts the angle setpoint. This is the outer loop of a cascade controller.
 
-### Hardware
-* **Microcontroller:** STM32F401CCU6 (Blackpill - Cortex M4).
-* **IMU Sensor:** MPU6050 (Accelerometer + Gyroscope).
-* **Motor Driver:** TB6612FNG.
-* **Actuators:** 2x GA25-370 DC Gear Motors (with Quadrature Encoders).
-* **Power:** 3S Li-ion Battery (11.1V - 12.6V) + LM2596 Buck Converter (5V/3.3V).
+The angle PID takes its D term from the filtered gyro rate instead of the derivative of the error, so a change of setpoint does not cause a jump in the output. The speed PID clamps its integral to ±100.
 
-### Software & Tools
-* **IDE:** STM32CubeIDE.
-* **Config Tool:** STM32CubeMX.
-* **OS:** FreeRTOS (Real-time Operating System).
-* **Language:** C, ARM Assembly (Startup code).
-* **Debugging:** USB Virtual COM Port (CDC).
+## Pins
 
-## ✨ Key Features
+From `2_wheel_robot.ioc`:
 
-* **Real-Time OS:** Utilizes FreeRTOS to manage tasks (Sensor Reading, PID Calculation, Debugging) with hardware timer interrupts for precise sampling (1ms).
-* **Cascade PID Control:**
-    * **Inner Loop (Angle):** Maintains upright stability using "Derivative on Measurement" to eliminate "Derivative Kick."
-    * **Outer Loop (Speed):** Controls position and velocity.
-* **Sensor Fusion:** Implements a Complementary Filter ($\alpha=0.97$) to combine Accelerometer stability with Gyroscope responsiveness.
-* **Anti-Windup:** PID integral term saturation to prevent overshoot.
-* **Hardware Abstraction:** Optimized use of STM32 HAL and Low-Level Direct Register Access (Macros) for PWM generation.
+| Function | Pins |
+|----------|------|
+| MPU6050 I2C1 SCL / SDA | PB8 / PB9 |
+| Motor PWM A / B (TIM1 CH1 / CH2) | PA8 / PA9 |
+| Motor A direction | PB3, PB4 |
+| Motor B direction | PA3, PA4 |
+| Encoder 1 (TIM3 CH1 / CH2) | PA6 / PA7 |
+| Encoder 2 (TIM4 CH1 / CH2) | PB6 / PB7 |
+| Other GPIO outputs labelled A1, A2, B1, B2 | PB14, PB15, PB13, PB12 |
+| USB (virtual COM port for debugging) | PA11 / PA12 |
+| Status LED | PC13 |
 
-## 🔌 Pin Configuration
+## Building
 
-| Component | Signal | STM32 Pin | Timer/Function |
-| :--- | :--- | :--- | :--- |
-| **MPU6050** | SCL | `PB6` | I2C1 |
-| | SDA | `PB7` | I2C1 |
-| **Left Motor** | PWM | `PA8` | TIM1_CH1 |
-| | DIR | `PB3` | GPIO |
-| | ENC A | `PB14` | TIM3_CH1 |
-| | ENC B | `PB15` | TIM3_CH2 |
-| **Right Motor** | PWM | `PA9` | TIM1_CH2 |
-| | DIR | `PA3` | GPIO |
-| | ENC A | `PB13` | TIM4_CH1 |
-| | ENC B | `PB12` | TIM4_CH2 |
-| **System** | LED | `PC13` | Status Indicator |
+1. Open the folder in STM32CubeIDE with File > Open Projects from File System.
+2. Build, connect an ST-Link and flash.
+3. Wire the parts as in the pin table and mount the MPU6050 flat.
 
-## 🚀 Installation & Setup
+## Known issues in this version
 
-1.  **Clone the Repository:**
-    ```bash
-    git clone [https://github.com/NguyenDinhNhatNguyen/Two-Wheeled-Self-Balancing-Robot]
-    ```
-2.  **Hardware Setup:**
-    * Connect the components according to the Pin Configuration table above.
-    * Ensure the MPU6050 is mounted flat and secure.
-3.  **Open in STM32CubeIDE:**
-    * File -> Open Projects from File System -> Select the cloned folder.
-4.  **Build & Flash:**
-    * Connect the STM32F4 via ST-Link.
-    * Click **Run** (Green Play Button).
-5.  **Calibration:**
-    * Hold the robot upright (static) for the first 3 seconds after boot to allow Gyroscope Offset calibration.
+- The gyro integration uses `MPU_DT = 0.5 ms`, while `MPUTask` runs every 1 ms. The speed loop uses 5 ms for its time step while running every 10 ms.
+- The gyro and accelerometer calibration (`MPU6050_Calib`) is commented out in `Robo_Init`, so the offsets start at 0.
 
-## 📊 Control Logic (PID)
+## Team
 
-The system uses a custom PID implementation:
-$$Output = K_p \times e(t) + K_i \times \int e(t)dt - K_d \times Gyro_{filtered}$$
-
-* **Proportional (P):** Corrects error immediately.
-* **Integral (I):** Corrects steady-state error (Speed loop).
-* **Derivative (D):** Uses raw Gyroscope data instead of Error Derivative to dampen oscillations and prevent spikes when the setpoint changes.
-
-## 👥 Contributors
-
-* **Nguyen Viet Thien Nhan** (23521086) - PID Algorithm, Motor Driver, Hardware Design.
-* **Nguyen Dinh Nhat Nguyen** (23521043) - MPU6050 Driver, System Config (I2C, Timer), Hardware Assembly.
-
----
-*Ho Chi Minh City, December 2025*
+- Nguyen Viet Thien Nhan (23521086): PID algorithm, motor driver, hardware design
+- Nguyen Dinh Nhat Nguyen (23521043): MPU6050 driver, system configuration (I2C, timers), hardware assembly
